@@ -1,0 +1,181 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg15
+    container_name: alphabot-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-alphabot}
+      POSTGRES_USER: ${POSTGRES_USER:-alphabot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-alphabot123}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - alphabot-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alphabot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: alphabot-redis
+    command: redis-server --maxmemory 512mb --maxmemory-policy allkeys-lru
+    networks:
+      - alphabot-internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+      dockerfile: Dockerfile
+    container_name: alphabot-api-gateway
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - POSTGRES_URL=postgresql://alphabot:alphabot123@postgres:5432/alphabot
+      - REDIS_URL=redis://redis:6379
+      - MASTER_ENCRYPTION_KEY=${MASTER_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      - JWT_SECRET=${JWT_SECRET:-dev-secret-key-change-in-production}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - alphabot-internal
+    restart: unless-stopped
+
+  market-data:
+    build:
+      context: ./services/market-data
+      dockerfile: Dockerfile
+    container_name: alphabot-market-data
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - POSTGRES_URL=postgresql://alphabot:alphabot123@postgres:5432/alphabot
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - alphabot-internal
+    restart: unless-stopped
+
+  strategy-engine:
+    build:
+      context: ./services/strategy-engine
+      dockerfile: Dockerfile
+    container_name: alphabot-strategy-engine
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - POSTGRES_URL=postgresql://alphabot:alphabot123@postgres:5432/alphabot
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - alphabot-internal
+    restart: unless-stopped
+
+  risk-engine:
+    build:
+      context: ./services/risk-engine
+      dockerfile: Dockerfile
+    container_name: alphabot-risk-engine
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - POSTGRES_URL=postgresql://alphabot:alphabot123@postgres:5432/alphabot
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - alphabot-internal
+    restart: unless-stopped
+
+  execution-engine:
+    build:
+      context: ./services/execution-engine
+      dockerfile: Dockerfile
+    container_name: alphabot-execution-engine
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - POSTGRES_URL=postgresql://alphabot:alphabot123@postgres:5432/alphabot
+      - MASTER_ENCRYPTION_KEY=${MASTER_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    depends_on:
+      redis:
+        condition: service_healthy
+      risk-engine:
+        condition: service_started
+    networks:
+      - alphabot-internal
+    restart: unless-stopped
+
+  portfolio-manager:
+    build:
+      context: ./services/portfolio-manager
+      dockerfile: Dockerfile
+    container_name: alphabot-portfolio-manager
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - POSTGRES_URL=postgresql://alphabot:alphabot123@postgres:5432/alphabot
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - alphabot-internal
+    restart: unless-stopped
+
+  backtest-engine:
+    build:
+      context: ./services/backtest-engine
+      dockerfile: Dockerfile
+    container_name: alphabot-backtest-engine
+    environment:
+      - POSTGRES_URL=postgresql://alphabot:alphabot123@postgres:5432/alphabot
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - alphabot-internal
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: alphabot-frontend
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://api-gateway:8000
+      - NEXT_PUBLIC_WS_URL=ws://api-gateway:8000/ws
+    depends_on:
+      api-gateway:
+        condition: service_started
+    networks:
+      - alphabot-internal
+    restart: unless-stopped
+
+networks:
+  alphabot-internal:
+    driver: bridge
+
+volumes:
+  postgres_data:
