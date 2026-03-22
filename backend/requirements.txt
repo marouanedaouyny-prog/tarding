@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+python-dotenv
+pydantic
+pydantic-settings
+osmnx
+matplotlib
+geopy
+Pillow
+python-multipart
+requests
+numpy
+stripe

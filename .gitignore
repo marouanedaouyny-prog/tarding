@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyc
+venv/
+venv_*/
+env/
+.env
+
+# Node
+node_modules/
+.next/
+out/
+
+# Generated files
+generated_posters/
+cache/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+nul
+
+# Test files
+test_*.py
